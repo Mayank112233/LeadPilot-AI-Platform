@@ -8,7 +8,16 @@ An intelligent multi-channel sales automation platform that automates lead captu
 
 ## Live demonstration
 
-A [recorded product walkthrough](https://github.com/Mayank112233/LeadPilot-AI/releases/download/v1.1.0/LeadPilot_AI_Walkthrough.mp4) shows the website, simulated Instagram inbox, and sales dashboard. Public live links will be listed here after the Railway and Render deployment is verified.
+| Surface | Link |
+|---|---|
+| Live sales dashboard | [Open the reviewer demo](https://leadpilot-ai-platform.onrender.com/dashboard) |
+| NexaTech customer website | [Try a website enquiry](https://leadpilot-ai-platform.onrender.com/website) |
+| Simulated Instagram | [Open the message simulator](https://leadpilot-ai-platform.onrender.com/instagram) |
+| Backend documentation | [Swagger API](https://leadpilot-ai-platform-production.up.railway.app/docs) |
+| Backend status | [Railway health check](https://leadpilot-ai-platform-production.up.railway.app/health) |
+| Recorded product walkthrough | [Download MP4](https://github.com/Mayank112233/LeadPilot-AI/releases/download/v1.1.0/LeadPilot_AI_Walkthrough.mp4) |
+
+The live site opens to a reviewer access screen. Request the demo key from Mayank Madhukar and use synthetic contact details only. The Railway backend may take a moment to wake after idle time.
 
 ## Business problem and solution
 
@@ -134,8 +143,8 @@ For a quick demo, use the dashboard’s Lead Simulator. A Hot lead can reply **Y
 
 Render serves the Vite build as a static site. The browser calls the FastAPI service on Railway over HTTPS. Railway starts one Uvicorn process, checks `/health`, and mounts a volume at `/persist` for SQLite. Neither host runs the evaluation script on startup. The evaluation dashboard reads the checked-in results.
 
-1. On Railway, connect this repository's `main` branch at the repository root. [railway.toml](railway.toml) specifies the start command and health check. Attach a persistent volume at `/persist`, use one replica, and generate a public HTTPS domain for the service.
-2. On Render, use [render.yaml](render.yaml) or create a Static Site from `main` with root directory `frontend`, build command `npm ci && npm run build`, and publish directory `dist`. Set `VITE_API_BASE_URL` to the Railway HTTPS origin. Rewrite `/*` to `/index.html` for direct navigation or refresh at `/dashboard`, `/website`, and `/instagram`.
+1. On Railway, connect this repository's `main` branch at the repository root. Use Railpack's Python build with no frontend build override. In the service settings, set the start command to `python -m uvicorn main:app --host 0.0.0.0 --port $PORT` and the health check to `/health`. Attach a persistent volume at `/persist`, use one replica, and generate a public HTTPS domain for the service.
+2. On Render, use [render.yaml](render.yaml) or create a Static Site from `main` with root directory `frontend`, build command `npm ci && npm run build`, and publish directory `dist`. The live site uses Render's public-repository connection and can be redeployed manually from the Render dashboard. Set `VITE_API_BASE_URL` to the Railway HTTPS origin. Rewrite `/*` to `/index.html` for direct navigation or refresh at `/dashboard`, `/website`, and `/instagram`.
 3. Set the following Railway service variables before opening the live demo. Then verify `/health`, the browser routes, synthetic enquiry processing, and persistence after a service restart.
 
 | Railway variable | Value |

@@ -2,7 +2,7 @@
 
 An intelligent multi-channel sales automation platform that automates lead capture, qualification, scoring, CRM management, consultation booking and human handover using agentic AI.
 
-[Product walkthrough](https://github.com/Mayank112233/LeadPilot-AI/releases/download/v1.1.0/LeadPilot_AI_Walkthrough.mp4) · [Evaluation results](#ai-evaluation) · [Run locally](#run-locally)
+[Watch the demo on Google Drive](https://drive.google.com/file/d/1ln5NGMfSxLNq_oHoGqsUZ30b5-QLXFI0/view?usp=drivesdk) · [Evaluation results](#ai-evaluation) · [Run locally](#run-locally)
 
 ![LeadPilot dashboard showing lead distribution, lead sources, and synthetic CRM records](docs/images/dashboard.png)
 
@@ -15,7 +15,7 @@ An intelligent multi-channel sales automation platform that automates lead captu
 | Simulated Instagram | [Open the message simulator](https://leadpilot-ai-platform.onrender.com/instagram) |
 | Backend documentation | [Swagger API](https://leadpilot-ai-platform-production.up.railway.app/docs) |
 | Backend status | [Railway health check](https://leadpilot-ai-platform-production.up.railway.app/health) |
-| Recorded product walkthrough | [Download MP4](https://github.com/Mayank112233/LeadPilot-AI/releases/download/v1.1.0/LeadPilot_AI_Walkthrough.mp4) |
+| Recorded product walkthrough | [Watch on Google Drive](https://drive.google.com/file/d/1ln5NGMfSxLNq_oHoGqsUZ30b5-QLXFI0/view?usp=drivesdk) · [Download MP4](https://github.com/Mayank112233/LeadPilot-AI/releases/download/v1.1.0/LeadPilot_AI_Walkthrough.mp4) |
 
 The live site opens to a reviewer access screen. Request the demo key from Mayank Madhukar and use synthetic contact details only. The Railway backend may take a moment to wake after idle time.
 

@@ -61,23 +61,25 @@ The 100-point rubric allocates points to **service fit** (25), **budget** (25), 
 
 ## AI evaluation
 
-Both prompts ran on **40 labelled synthetic scenarios** with Gemini 3.5 Flash-Lite. The classification denominator is **31 commercially labelled cases**, with missing predictions counted as errors. Duplicate and sensitive cases use separate checks. The harness isolates each prompt run in its own SQLite database.
+Gemini 3.5 Flash-Lite and GPT-5.4 mini each ran both prompts against the same **40 labelled synthetic scenarios**, for 160 total case executions. Each run used an isolated SQLite database and a fixed provider, with fallback disabled. Classification uses **31 commercially labelled cases** per run and counts missing predictions as errors.
 
-| Metric | V1 | V2 |
-|---|---:|---:|
-| Classification accuracy | 93.5% | 96.8% |
-| Hot-lead recall | 100% | 100% |
-| Routing accuracy | 87.5% | 95.0% |
-| Duplicate-scenario correctness | 100% | 75% |
-| Mean end-to-end latency | 6.12 s | 3.86 s |
-| Incomplete cases | 1 | 2 |
+| Metric | Gemini V1 | Gemini V2 | OpenAI V1 | OpenAI V2 |
+|---|---:|---:|---:|---:|
+| Classification accuracy | 96.8% | 100.0% | 96.8% | 100.0% |
+| Hot-lead recall | 100.0% | 100.0% | 100.0% | 100.0% |
+| Routing accuracy | 95.0% | 100.0% | 82.5% | 92.5% |
+| Duplicate-scenario correctness | 100.0% | 100.0% | 100.0% | 100.0% |
+| Mean end-to-end latency | 4.93 s | 4.90 s | 1.65 s | 1.70 s |
+| Incomplete cases | 0 | 0 | 1 | 0 |
 
-V2 improved accuracy and routing in this run, while duplicate-scenario correctness fell. Incomplete cases and the synthetic dataset limit the conclusions. The [evaluation report](docs/EVALUATION_REPORT.md) records confusion matrices, case failures, and latency. The included results snapshot populates the dashboard. Run `python evaluate.py` with a Gemini key to regenerate it and the report.
+Both V2 runs correctly classified all 31 labelled cases. Gemini matched all 40 expected routes with V2; OpenAI matched 37 and was faster in this run. The [evaluation report](docs/EVALUATION_REPORT.md) includes the confusion matrices, routing differences, token usage, and failure analysis. These results describe a synthetic benchmark and a single run.
+
+The included results snapshot populates the dashboard. Run `python evaluate.py` with both provider keys to regenerate the four runs.
 
 <details>
-<summary>Evaluation dashboard</summary>
+<summary>Evaluation dashboard screenshot from the earlier Gemini-only run</summary>
 
-![LeadPilot evaluation dashboard with prompt metrics and confusion matrices](docs/images/evaluation.png)
+![Earlier Gemini-only evaluation dashboard showing prompt metrics and confusion matrices](docs/images/evaluation.png)
 
 </details>
 
@@ -92,7 +94,7 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Set `GEMINI_API_KEY` in `.env` for live extraction and evaluation. Set `OPENAI_API_KEY` to enable the optional fallback. Provider models and the database path are configurable in [.env.example](.env.example). SQLite initializes automatically.
+Set `GEMINI_API_KEY` in `.env` for live extraction. Set `OPENAI_API_KEY` to enable the optional fallback. The two-provider evaluation requires both keys. Provider models and the database path are configurable in [.env.example](.env.example). SQLite initializes automatically.
 
 ```powershell
 # Terminal 1

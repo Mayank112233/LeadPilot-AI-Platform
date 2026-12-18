@@ -8,7 +8,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from ai_agent import MODEL, Qualification, QualificationUnavailable, extract
+from ai_agent import MODEL, EvaluationProvider, Qualification, QualificationUnavailable, extract
 from database import DB, activity, connect, lead, message, transition
 from scoring import score
 
@@ -23,7 +23,7 @@ class State(TypedDict, total=False):
     event: dict
     item: dict
     version: str
-    allow_fallback: bool
+    evaluation_provider: EvaluationProvider | None
     duplicate: bool
     conflict: bool
     q: Qualification
@@ -119,7 +119,7 @@ def qualify(state: State) -> dict:
     try:
         if e["source"] == "timeout":
             return {"q": Qualification.model_validate(item["qualification"])}
-        q = extract(customer, state["version"], usage, allow_fallback=state.get("allow_fallback", True))
+        q = extract(customer, state["version"], usage, evaluation_provider=state.get("evaluation_provider"))
         raw = "\n".join(customer["messages"]).casefold()
         q.evidence = list(dict.fromkeys(x.strip() for x in q.evidence if x.strip() and x.strip().casefold() in raw))
         if e.get("service") and not q.service:
@@ -227,9 +227,10 @@ for left, right in (("store", "assess"), ("assess", "route"), ("route", "finish"
 graph = builder.compile()
 
 
-def process(event: dict, path: Path = DB, version: str | None = None, *, allow_fallback: bool = True) -> dict:
+def process(event: dict, path: Path = DB, version: str | None = None, *,
+            evaluation_provider: EvaluationProvider | None = None) -> dict:
     with connect(path, write=True) as db:
         state = graph.invoke({"db": db, "event": event, "version": version or os.getenv("PROMPT_VERSION", "v2"),
-                              "allow_fallback": allow_fallback})
+                              "evaluation_provider": evaluation_provider})
         return {"lead": lead(db, state["item"]["id"], True), "duplicate": state.get("duplicate", False),
                 "error": state.get("error")}

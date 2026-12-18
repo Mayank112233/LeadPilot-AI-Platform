@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
 MODEL = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 OPENAI_MODEL = os.getenv("OPENAI_MODEL") or "gpt-5.4-mini"
+EvaluationProvider = Literal["gemini", "openai"]
 TRANSIENT_STATUS = {408, 429, 500, 502, 503, 504}
 
 
@@ -107,20 +108,23 @@ def openai(key: str, model: str, prompt: str, content: str, usage: dict) -> str:
                    for part in item.get("content", []) if part.get("type") == "output_text")
 
 
-def extract(conversation: dict, version: str, usage: dict, *, allow_fallback: bool = True) -> Qualification:
+def extract(conversation: dict, version: str, usage: dict, *,
+            evaluation_provider: EvaluationProvider | None = None) -> Qualification:
     if version not in {"v1", "v2"}:
         raise ValueError("Unknown prompt version.")
     prompt = (ROOT / "prompts" / f"{version}.txt").read_text(encoding="utf-8")
     content = json.dumps(conversation, ensure_ascii=False)
-    fallback_key = os.getenv("OPENAI_API_KEY") if allow_fallback else None
-    providers: list[tuple[Callable, str, str, str | None]] = [
-        (gemini, "Gemini", MODEL, os.getenv("GEMINI_API_KEY")),
-    ]
-    if fallback_key:
-        providers.append((openai, "OpenAI", OPENAI_MODEL, fallback_key))
+    providers: dict[EvaluationProvider, tuple[Callable, str, str, str]] = {
+        "gemini": (gemini, "Gemini", MODEL, "GEMINI_API_KEY"),
+        "openai": (openai, "OpenAI", OPENAI_MODEL, "OPENAI_API_KEY"),
+    }
+    order = (evaluation_provider,) if evaluation_provider else ("gemini", "openai")
+    fallback_key = os.getenv("OPENAI_API_KEY") if evaluation_provider is None else None
     failures = []
     retryable = (ValueError, httpx.TransportError, TimeoutError, OSError)
-    for generate, provider, model, key in providers:
+    for provider_id in order:
+        generate, provider, model, key_name = providers[provider_id]
+        key = os.getenv(key_name)
         if not key:
             continue
         usage.update(provider=provider, model=model)
@@ -143,6 +147,6 @@ def extract(conversation: dict, version: str, usage: dict, *, allow_fallback: bo
             failures.append(f"{provider} ({reason})")
             usage["complete"] = False
     if not failures:
-        keys = "GEMINI_API_KEY or OPENAI_API_KEY" if allow_fallback else "GEMINI_API_KEY"
+        keys = providers[evaluation_provider][3] if evaluation_provider else "GEMINI_API_KEY or OPENAI_API_KEY"
         raise QualificationUnavailable(f"Configure {keys} to enable qualification.")
     raise QualificationUnavailable("Qualification unavailable: " + ", ".join(failures) + ".")

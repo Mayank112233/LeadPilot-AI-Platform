@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,15 +8,18 @@ from time import perf_counter
 import pandas as pd
 from sklearn.metrics import accuracy_score, confusion_matrix, precision_recall_fscore_support
 
-from ai_agent import MODEL, ROOT
+from ai_agent import MODEL, OPENAI_MODEL, ROOT, EvaluationProvider, QualificationUnavailable, extract
 from database import available_slots, book, connect, initialize
 from workflow import process
 
 LABELS = ["Hot", "Warm", "Cold"]
 VERSIONS = ("v1", "v2")
+MODELS: dict[EvaluationProvider, str] = {"gemini": MODEL, "openai": OPENAI_MODEL}
+PROVIDER_LABELS = {"gemini": "Gemini", "openai": "OpenAI"}
 
 
-def run_case(case: dict, path: Path, version: str) -> dict:
+
+def run_case(case: dict, path: Path, version: str, provider: EvaluationProvider) -> dict:
     began = perf_counter()
     result, previous = None, None
     seen, duplicates, failures = [], [], []
@@ -35,7 +39,7 @@ def run_case(case: dict, path: Path, version: str) -> dict:
                 if event["source"] in {"reply", "timeout"}:
                     event["lead_id"] = result["lead"]["id"]
                 previous = event
-            result = process(event, path, version, allow_fallback=False)
+            result = process(event, path, version, evaluation_provider=provider)
             seen.append(result["lead"]["id"])
             duplicates.append(result.get("duplicate", False))
             if result.get("error"):
@@ -71,7 +75,7 @@ def run_case(case: dict, path: Path, version: str) -> dict:
     }
 
 
-def metrics(records: list[dict]) -> dict:
+def metrics(records: list[dict], provider: EvaluationProvider) -> dict:
     df = pd.DataFrame(records)
     commercial = df[df.expected.notna()]
     actual = commercial.actual.fillna("Unclassified")
@@ -80,7 +84,7 @@ def metrics(records: list[dict]) -> dict:
     tokens = {key: int(df[key].sum()) for key in ("input_tokens", "output_tokens")}
     try:
         rates = [float(os.getenv(key) or "") for key in
-                 ("GEMINI_INPUT_USD_PER_MILLION", "GEMINI_OUTPUT_USD_PER_MILLION")]
+                 (f"{provider.upper()}_INPUT_USD_PER_MILLION", f"{provider.upper()}_OUTPUT_USD_PER_MILLION")]
         cost = sum(n*r for n, r in zip(tokens.values(), rates)) / (1_000_000 * len(df))
         if not df.usage_complete.all() or any(not 0 <= r < float("inf") for r in rates):
             cost = None
@@ -107,62 +111,127 @@ def metrics(records: list[dict]) -> dict:
 
 
 def report(result: dict) -> str:
-    versions = result["versions"]
-    winner = max(VERSIONS, key=lambda v: (versions[v]["incomplete_cases"] == 0,
-                                         versions[v]["recall"]["Hot"], versions[v]["routing"],
-                                         versions[v]["accuracy"]))
-    lines = ["# LeadPilot AI evaluation", "", f"Model **{MODEL}**. Prompt versions V1 and V2.", "",
-             "## Method", "", "Each prompt ran the same labelled synthetic events through LangGraph in a fresh SQLite database. "
-             "Expected labels stayed outside model input. Classification uses commercially labelled cases only and counts missing predictions as errors. "
-             "Safety and duplicate scenarios use their own assertions. Latency covers all steps in a case. Costs require configured USD rates and complete token metadata.", "",
-             "## Dataset", "", *[f"- {k}: {v}" for k,v in result["distribution"].items()], "",
-             "## Prompt comparison", "", "| Metric | V1 | V2 |", "|---|---:|---:|"]
-    for key, label in (("count","Cases"),("commercial_count","Commercial cases"),("accuracy","Accuracy"),("extraction","Field accuracy"),
-                       ("routing","Routing accuracy"),("duplicates","Duplicate correctness"),("safety","Safety correctness"),
-                       ("average_ms","Mean latency (ms)"),("p95_ms","P95 latency (ms)"),("cost_per_lead","USD per case"),
-                       ("input_tokens","Input tokens"),("output_tokens","Output tokens"),
-                       ("failed_calls","Failed operations"),("incomplete_cases","Incomplete cases")):
-        cells = [versions[v][key] for v in VERSIONS]
-        rendered = ["Unavailable" if x is None else f"{x:.6g}" if isinstance(x,float) else str(x) for x in cells]
+    providers = result["providers"]
+    runs = [(provider, version, data["model"], data["versions"][version])
+            for provider, data in providers.items() for version in VERSIONS]
+    lines = [
+        "# LeadPilot AI evaluation", "", "## Method", "",
+        "Both providers ran both prompt versions on the same labelled synthetic events. Each run used a fresh "
+        "SQLite database, the same qualification fields and application rules, and only the selected provider. "
+        "The content and system instructions are the same for aligned cases. Conversation state can diverge "
+        "when a provider produces a different outcome. Expected labels stayed outside model input.", "",
+        "Classification uses commercially labelled cases only and counts missing predictions as errors. "
+        "Safety and duplicate cases use their own assertions. Latency covers all case steps, including retries "
+        "and local processing. Costs require configured provider rates and complete token metadata.", "",
+        "## Dataset", "", *[f"- {k}: {v}" for k,v in result["distribution"].items()], "",
+        f"Dataset SHA-256: `{result['dataset_sha256']}`.", "",
+        "## Gemini and OpenAI comparison", "",
+        "| Metric | " + " | ".join(f"{PROVIDER_LABELS[provider]} {version.upper()}" for provider,version,_,_ in runs) + " |",
+        "|---|" + "---:|" * len(runs),
+    ]
+    for key, label in (
+        ("count","Cases"), ("commercial_count","Commercial cases"), ("accuracy","Accuracy"),
+        ("hot_recall","Hot recall"), ("extraction","Field accuracy"), ("routing","Routing accuracy"),
+        ("duplicates","Duplicate correctness"), ("safety","Safety correctness"),
+        ("average_ms","Mean latency (ms)"), ("p95_ms","P95 latency (ms)"), ("cost_per_lead","USD per case"),
+        ("input_tokens","Input tokens"), ("output_tokens","Output tokens"),
+        ("failed_calls","Failed operations"), ("incomplete_cases","Incomplete cases"),
+    ):
+        cells = [item["recall"]["Hot"] if key == "hot_recall" else item[key] for _,_,_,item in runs]
+        percentage_metrics = {"accuracy", "hot_recall", "extraction", "routing", "duplicates", "safety"}
+        if key in percentage_metrics:
+            rendered = [f"{x:.1%}" for x in cells]
+        else:
+            rendered = ["Unavailable" if x is None else f"{x:.6g}" if isinstance(x, float) else str(x)
+                        for x in cells]
         lines.append(f"| {label} | " + " | ".join(rendered) + " |")
-    for version, item in versions.items():
+    lines += ["", "## Reading the results", ""]
+    for provider, data in providers.items():
+        v1, v2 = (data["versions"][version] for version in VERSIONS)
+        lines.append(f"- **{PROVIDER_LABELS[provider]}** classification accuracy was {v1['accuracy']:.1%} with V1 "
+                     f"and {v2['accuracy']:.1%} with V2. Routing accuracy was {v1['routing']:.1%} and "
+                     f"{v2['routing']:.1%}, respectively.")
+    gemini_v2, openai_v2 = (providers[provider]["versions"]["v2"] for provider in ("gemini", "openai"))
+    lines.append(f"- With V2, Gemini averaged {gemini_v2['average_ms'] / 1000:.2f} s per case and OpenAI "
+                 f"averaged {openai_v2['average_ms'] / 1000:.2f} s. This is end-to-end latency for this run.")
+    for provider, version, model, item in runs:
         labels = item["matrix_labels"]
-        lines += ["", f"## {version.upper()}", "", "| Class | Precision | Recall |", "|---|---:|---:|"]
+        lines += ["", f"## {PROVIDER_LABELS[provider]} {version.upper()}", "", f"Model: `{model}`.", "",
+                  "| Class | Precision | Recall |", "|---|---:|---:|"]
         lines += [f"| {k} | {item['precision'][k]:.1%} | {item['recall'][k]:.1%} |" for k in LABELS]
         lines += ["", "| Actual / predicted | " + " | ".join(labels) + " |", "|---|" + "---:|" * len(labels)]
         lines += ["| " + label + " | " + " | ".join(map(str,row)) + " |" for label,row in zip(labels,item["matrix"])]
-        lines += ["", "### Misclassified or failed cases", ""]
-        issues = [x for x in item["cases"] if x in item["misclassified"] or x["failures"] or not x["route_ok"]]
-        lines += [f"- {x['id']}: expected {x['expected']} / {x['expected_action']}; observed "
-                  f"{x['actual']} / {x['action']}. {' '.join(x['failures'])}" for x in issues] or ["No cases in this group."]
-    recommendation = ("Repeat the incomplete run before selecting a prompt." if any(
-        versions[v]["incomplete_cases"] for v in VERSIONS) else
-                      f"Use **{winner.upper()}** based on Hot recall, then routing correctness and overall accuracy.")
-    lines += ["", "## Recommendation and limits", "", recommendation,
-              "Hot recall measures the share of qualified high-value leads identified for timely sales contact.",
-              "Synthetic examples do not establish production accuracy or statistical calibration. "
-              "Future work should evaluate consented, representative enquiries and repeat the comparison across model versions.", ""]
+        lines += ["", "### Misclassified cases, routing differences, and failures", ""]
+        issues = [x for x in item["cases"] if x in item["misclassified"] or x["failures"] or not x["route_ok"]
+                  or x["duplicate_ok"] is False or x["safety_ok"] is False]
+        for x in issues:
+            checks = (
+                ("duplicate assertion failed",) if x["duplicate_ok"] is False else ()
+            ) + (("safety assertion failed",) if x["safety_ok"] is False else ())
+            note = " ".join([*checks, *x["failures"]])
+            lines.append((f"- {x['id']}: expected {x['expected']} / {x['expected_action']}; "
+                          f"observed {x['actual']} / {x['action']}. {note}").rstrip())
+        if not issues:
+            lines.append("No cases in this group.")
+    lines += ["", "## Limits", "",
+              "Hot recall measures the share of high-value labelled enquiries identified for timely contact. "
+              "The four runs compare endpoint configurations on synthetic data. A single run does not establish "
+              "production accuracy, score calibration, or stable latency. Provider failures are included in the "
+              "results and should be considered when comparing the runs.", ""]
     return "\n".join(lines)
 
 
-def main() -> None:
-    if not os.getenv("GEMINI_API_KEY"):
-        raise SystemExit("Set GEMINI_API_KEY in .env before running the real evaluation.")
-    cases = json.loads((ROOT / "data/leads.json").read_text(encoding="utf-8"))
-    result = {"model": MODEL, "distribution": pd.Series([x["category"] for x in cases]).value_counts().to_dict(),
-              "versions": {}}
+def preflight(provider: EvaluationProvider) -> None:
+    model = MODELS[provider]
+    try:
+        extract({"messages": ["I need a website for my bakery."], "form_service": "Website Development",
+                 "previously_validated": {}}, "v2", {"input": 0, "output": 0, "complete": True},
+                evaluation_provider=provider)
+    except QualificationUnavailable as exc:
+        raise SystemExit(f"{PROVIDER_LABELS[provider]} preflight failed for {model}: {exc}") from None
+    print(f"{PROVIDER_LABELS[provider]} preflight passed for {model}.", flush=True)
+
+
+def run_provider(cases: list[dict], provider: EvaluationProvider) -> dict:
+    versions = {}
     with TemporaryDirectory() as directory:
         for version in VERSIONS:
-            path = Path(directory) / f"{version}.db"
+            path = Path(directory) / f"{provider}-{version}.db"
             initialize(path)
             records = []
             for index, case in enumerate(cases, 1):
-                print(f"{version.upper()} {index}/{len(cases)}: {case['id']}", flush=True)
-                records.append(run_case(case, path, version))
-            result["versions"][version] = metrics(records)
-    (ROOT / "data/evaluation_results.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-    (ROOT / "docs/EVALUATION_REPORT.md").write_text(report(result), encoding="utf-8")
+                print(f"{PROVIDER_LABELS[provider]} {version.upper()} {index}/{len(cases)}: {case['id']}", flush=True)
+                records.append(run_case(case, path, version, provider))
+            versions[version] = metrics(records, provider)
+    return {"model": MODELS[provider], "versions": versions}
+
+
+def write_results(dataset: bytes, providers: dict) -> None:
+    cases = json.loads(dataset.decode("utf-8"))
+    expected_ids = [case["id"] for case in cases]
+    for provider in MODELS:
+        for version in VERSIONS:
+            records = providers[provider]["versions"][version]["cases"]
+            if [record["id"] for record in records] != expected_ids:
+                raise ValueError(f"Case order does not match the dataset for {provider} {version}.")
+    result = {"dataset_sha256": hashlib.sha256(dataset).hexdigest(),
+              "distribution": pd.Series([x["category"] for x in cases]).value_counts().to_dict(),
+              "providers": providers}
+    rendered = report(result)
+    (ROOT / "data/evaluation_results.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    (ROOT / "docs/EVALUATION_REPORT.md").write_text(rendered, encoding="utf-8")
     print("Wrote data/evaluation_results.json and docs/EVALUATION_REPORT.md.")
+
+
+def main() -> None:
+    missing = [f"{provider.upper()}_API_KEY" for provider in MODELS if not os.getenv(f"{provider.upper()}_API_KEY")]
+    if missing:
+        raise SystemExit("Set " + " and ".join(missing) + " in .env before running the two-provider evaluation.")
+    dataset = (ROOT / "data/leads.json").read_bytes()
+    cases = json.loads(dataset.decode("utf-8"))
+    for provider in MODELS:
+        preflight(provider)
+    write_results(dataset, {provider: run_provider(cases, provider) for provider in MODELS})
 
 
 if __name__ == "__main__":

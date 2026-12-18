@@ -1,0 +1,118 @@
+.demo {
+  --demo-ink: #182438;
+  --demo-muted: #556479;
+  --demo-border: #dde5ef;
+  --demo-accent: #264fcb;
+  --demo-accent-hover: #1d3fa7;
+  color: var(--demo-ink);
+  min-height: 100vh;
+}
+.demo a, .demo button, .demo input, .demo select, .demo textarea { outline-offset: 3px; }
+.demo :focus-visible { outline: 2px solid var(--demo-accent); }
+.demo-primary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  width: fit-content; border-radius: 9px; background: var(--demo-accent); color: white;
+  padding: 11px 16px; font-weight: 650; transition: background .15s;
+}
+.demo-primary:hover { background: var(--demo-accent-hover); }
+.demo-primary:disabled { cursor: default; }
+.demo-link { color: var(--demo-accent); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.demo-form, .demo-booking { display: grid; gap: 14px; }
+.demo-form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.demo label { display: grid; gap: 5px; font-weight: 600; }
+.demo input, .demo textarea, .demo select {
+  width: 100%; min-width: 0; font-weight: 400; border-color: var(--demo-border);
+}
+.demo-field-hint, .demo-empty { color: var(--demo-muted); }
+.demo-messages {
+  display: flex; flex-direction: column; gap: 10px; min-height: 105px; max-height: 345px;
+  padding: 14px; overflow: auto; background: #f4f6fb; border-radius: 12px;
+}
+.demo-empty { margin: auto; align-self: center; text-align: center; }
+.demo-bubble {
+  max-width: min(86%, 450px); align-self: flex-start; padding: 10px 13px;
+  border-radius: 12px 12px 12px 3px; background: white; border: 1px solid var(--demo-border);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.demo-bubble.from-customer {
+  align-self: flex-end; border-radius: 12px 12px 3px 12px; background: #e4edff; border-color: #e4edff;
+}
+.demo-bubble small { display: block; color: var(--demo-muted); margin-top: 5px; font-size: 11px; }
+.demo-composer { display: flex; align-items: center; gap: 8px; }
+.demo-composer button { flex: none; }
+.demo-booking {
+  border: 1px solid var(--demo-border); padding: 14px; border-radius: 10px;
+}
+.demo-booking h3, .demo-status { display: flex; align-items: center; gap: 8px; }
+.demo-booking h3 { font-weight: 700; }
+.demo-status, .demo-error { padding: 9px 12px; border-radius: 8px; background: #edf3ff; }
+.demo-error { color: #9a182c; background: #fff0f1; }
+
+.demo-website { background: #fbfcff; }
+.site-wrap { width: min(1120px, calc(100% - 48px)); margin-inline: auto; }
+.site-nav, .site-nav > div, .dm-nav, .demo-panel-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+}
+.site-nav { min-height: 72px; }
+.site-nav a, .dm-nav a { display: inline-flex; align-items: center; gap: 7px; }
+.site-nav a:hover, .dm-nav a:hover { color: var(--demo-accent); }
+.site-brand { font-size: 17px; font-weight: 760; }
+.site-brand svg { color: var(--demo-accent); }
+.site-hero {
+  display: grid; grid-template-columns: minmax(0, 1fr) 30%; align-items: center; gap: 30px;
+  border-radius: 21px; padding: clamp(26px, 5vw, 66px); color: #f7faff; background: #132649;
+}
+.site-hero h1 { max-width: 660px; font-size: clamp(34px, 5.9vw, 66px); line-height: 1.03; font-weight: 760; letter-spacing: -.05em; }
+.site-hero p { color: #d1dcf2; max-width: 38ch; margin: 18px 0 25px; font-size: 16px; }
+.site-hero .demo-primary { background: #dbe6ff; color: #173674; }
+.site-hero .demo-primary:hover { background: white; }
+.site-hero .demo-primary:focus-visible { outline-color: white; }
+.site-hero-mark {
+  display: grid; place-items: center; width: min(100%, 215px); aspect-ratio: 1;
+  border-radius: 25%; border: 1px solid #4c6290; background: #1b325a; color: #99b6ff;
+  justify-self: center;
+}
+.site-hero-mark svg { width: 62%; height: auto; }
+.site-services { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin-block: 18px 46px; }
+.site-services article, .site-enquiry-panel {
+  border: 1px solid var(--demo-border); border-radius: 13px; padding: 18px; background: #fff;
+}
+.site-services svg { color: var(--demo-accent); margin-bottom: 12px; }
+.site-services h2 { font-weight: 700; margin-bottom: 5px; }
+.site-services p, .site-enquiry-heading p { color: var(--demo-muted); }
+.site-enquiry { display: grid; grid-template-columns: 1fr 1.5fr; gap: 28px; scroll-margin-top: 20px; }
+.site-enquiry-heading h2 { font-size: 26px; letter-spacing: -.025em; font-weight: 750; margin-bottom: 8px; }
+.site-enquiry-panel { display: grid; gap: 12px; min-width: 0; }
+.demo-panel-heading h3 { font-weight: 700; }
+.site-footer { padding: 28px 0; color: var(--demo-muted); }
+
+.demo-instagram {
+  --demo-accent: #6638a2; --demo-accent-hover: #542884;
+  background: #f1edf7; padding: clamp(12px, 4vw, 45px) 12px;
+}
+.dm-frame { max-width: 640px; margin-inline: auto; border: 1px solid #e4dcec; border-radius: 20px; background: white; overflow: hidden; box-shadow: 0 16px 48px #33204e12; }
+.dm-nav { padding: 14px 20px; font-size: 13px; border-bottom: 1px solid #eee8f4; }
+.dm-header { display: flex; align-items: center; gap: 12px; padding: 16px 20px; margin: 0; border-bottom: 1px solid #eee8f4; }
+.dm-avatar { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: #ece2fc; color: var(--demo-accent); flex: none; }
+.dm-header h1 { font-size: 17px; letter-spacing: normal; }
+.dm-header p { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.dm-reset { margin-left: auto; font-size: 12px; }
+.dm-body { padding: 18px 20px 22px; display: grid; gap: 14px; }
+.dm-body .demo-messages { background: #f6f2fa; min-height: 150px; }
+.dm-body .demo-bubble.from-customer { background: #eee3fa; border-color: #eee3fa; }
+
+@media (max-width: 840px) {
+  .site-services { grid-template-columns: repeat(2,minmax(0,1fr)); margin-bottom: 28px; }
+  .site-enquiry { grid-template-columns: 1fr; gap: 12px; }
+}
+@media (max-width: 520px) {
+  .site-wrap { width: calc(100% - 24px); }
+  .site-nav { padding-block: 12px; gap: 8px; }
+  .site-nav > div { gap: 10px; font-size: 12px; }
+  .site-hero { grid-template-columns: 1fr; }
+  .site-hero-mark { display: none; }
+  .site-services article { padding: 13px; }
+  .demo-form-grid { grid-template-columns: 1fr; gap: 9px; }
+  .demo-composer { flex-wrap: wrap; }
+  .dm-header, .dm-body, .dm-nav { padding-inline: 13px; }
+}

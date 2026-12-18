@@ -1,0 +1,21 @@
+@import "tailwindcss";
+.channel-links{border-top:1px solid #293551;padding-top:12px}
+.channel-links a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;font-size:13px}
+.channel-links a:hover,.channel-links a:focus-visible{background:#243254;color:white}
+.channel-links a svg:last-child{margin-left:auto}
+.sidebar{overflow-y:auto}
+:root{font-family:Inter,"Segoe UI",sans-serif;color:#162039;background:#f5f7fb;font-size:14px}
+*{box-sizing:border-box}button,select{cursor:pointer}button:disabled{opacity:.5;cursor:wait}
+.shell{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100vh}
+.sidebar{background:#101a32;color:#aebbd5;display:flex;flex-direction:column;gap:38px;padding:26px 15px;position:sticky;top:0;height:100vh;z-index:4}
+.brand{display:flex;align-items:center;gap:12px;color:#fff;font-size:18px;font-weight:700;padding:0 8px}.brand span{display:grid;place-items:center;background:#5b55e7;border-radius:11px;width:39px;height:39px}.brand small{display:block;font-size:11px;color:#aebbd5;font-weight:500}
+nav{display:grid;gap:5px}nav button{display:flex;align-items:center;gap:12px;text-align:left;padding:12px;border-radius:8px}nav button:hover,nav button[aria-current]{background:#243254;color:white}
+.workspace{margin-top:auto;padding:13px;font-size:12px}.workspace i{display:inline-block;width:7px;height:7px;background:#48d8a1;border-radius:50%;margin-right:7px}
+.topbar{height:61px;background:white;border-bottom:1px solid #e7ebf4;display:flex;align-items:center;padding:0 30px;gap:12px;color:#586682}.mobile{display:none}
+.content{max-width:1500px;margin:auto;padding:28px 30px 50px}header{margin-bottom:24px}h1{font-size:31px;font-weight:750;letter-spacing:-.035em}header p,.muted{color:#61708b}.panel{min-width:0;background:white;border:1px solid #e4e9f3;border-radius:14px;padding:18px;box-shadow:0 2px 4px #12204106}.panel h2{font-size:17px;font-weight:700;margin-bottom:14px}.panel h3{font-weight:650;margin-top:12px}
+.stack{display:grid;gap:16px}.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px}.metric{font-size:27px;font-weight:750}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.spread{justify-content:space-between}
+.btn,input,select,textarea{border:1px solid #dce3f1;border-radius:8px;background:#fff;padding:8px 11px}.btn:hover{background:#f0f2fe}.primary{background:#514bd8;color:white;border-color:#514bd8}.primary:hover{background:#433cc0}textarea{width:100%;resize:vertical}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:11px 10px;border-bottom:1px solid #ecf0f6}th{font-size:12px;color:#61708b;background:#f7f9fd}tbody tr:hover{background:#f8faff}.badge{display:inline-block;padding:3px 9px;border-radius:20px;background:#edf1f9;color:#344264;font-size:12px;font-weight:650}.Hot,.failed{background:#fee4e5;color:#a71c32}.Warm{background:#fff1cf;color:#865009}.Cold{background:#e1efff;color:#1958a0}.review{background:#eee5ff;color:#633bab}.success{background:#dbf8e9;color:#126443}.error{color:#9a182c;background:#fff0f1;padding:10px;border-radius:8px}
+.chat{display:flex;flex-direction:column;gap:10px;max-height:350px;overflow:auto;padding:12px;background:#f6f8fd;border-radius:10px;min-height:115px}.bubble{max-width:90%;padding:9px 12px;border-radius:12px;background:#e9edfa;white-space:pre-wrap;overflow-wrap:anywhere}.bubble.customer{align-self:flex-end;background:#534dda;color:white}.bubble small{display:block;opacity:.75;margin-top:3px}.timeline{display:grid;gap:9px}.timeline li{border-left:2px solid #dcdffa;padding-left:10px;overflow-wrap:anywhere}progress{width:100%;accent-color:#514bd8}.drawer{position:fixed;inset:0 0 0 auto;width:min(525px,100%);z-index:6;overflow:auto;border-radius:0;box-shadow:-15px 0 50px #17254438}
+@media(max-width:950px){.grid2{grid-template-columns:1fr}}
+@media(max-width:680px){.shell{display:block}.mobile{display:block}.sidebar{display:none;position:fixed;left:0;width:220px;height:100dvh}.sidebar.open{display:flex;top:61px;height:calc(100dvh - 61px)}.content,.topbar{padding-left:14px;padding-right:14px}}

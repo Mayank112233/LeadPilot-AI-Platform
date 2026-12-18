@@ -6,6 +6,10 @@ An intelligent multi-channel sales automation platform that automates lead captu
 
 ![LeadPilot dashboard showing lead distribution, lead sources, and synthetic CRM records](docs/images/dashboard.png)
 
+## Live demonstration
+
+A [recorded product walkthrough](https://github.com/Mayank112233/LeadPilot-AI/releases/download/v1.1.0/LeadPilot_AI_Walkthrough.mp4) shows the website, simulated Instagram inbox, and sales dashboard. Public live links will be listed here after the Railway and Render deployment is verified.
+
 ## Business problem and solution
 
 Sales teams receive enquiries with missing budgets and timelines across multiple channels. Manual qualification slows follow-up, and separate inboxes make it easy to contact the same customer twice or miss the history when a case is handed over.
@@ -125,6 +129,29 @@ For a quick demo, use the dashboard’s Lead Simulator. A Hot lead can reply **Y
 | GET, POST | `GET /appointments/slots`, `POST /appointments/confirm` | Consultations |
 | POST | `/leads/{id}/review`, `/errors/{id}/retry` | Review and recovery |
 | GET | `/errors`, `/evaluation/results` | Failed operations and evaluation snapshot |
+
+## Cloud deployment
+
+Render serves the Vite build as a static site. The browser calls the FastAPI service on Railway over HTTPS. Railway starts one Uvicorn process, checks `/health`, and mounts a volume at `/persist` for SQLite. Neither host runs the evaluation script on startup. The evaluation dashboard reads the checked-in results.
+
+1. On Railway, connect this repository's `main` branch at the repository root. [railway.toml](railway.toml) specifies the start command and health check. Attach a persistent volume at `/persist`, use one replica, and generate a public HTTPS domain for the service.
+2. On Render, use [render.yaml](render.yaml) or create a Static Site from `main` with root directory `frontend`, build command `npm ci && npm run build`, and publish directory `dist`. Set `VITE_API_BASE_URL` to the Railway HTTPS origin. Rewrite `/*` to `/index.html` for direct navigation or refresh at `/dashboard`, `/website`, and `/instagram`.
+3. Set the following Railway service variables before opening the live demo. Then verify `/health`, the browser routes, synthetic enquiry processing, and persistence after a service restart.
+
+| Railway variable | Value |
+|---|---|
+| `GEMINI_API_KEY` | Set privately in the Railway service variables |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` |
+| `PROMPT_VERSION` | `v2` |
+| `DATABASE_PATH` | `/persist/leadpilot.db` |
+| `CORS_ORIGINS` | Exact Render HTTPS origin, with comma-separated origins if needed |
+| `LEADPILOT_DEMO_ACCESS_KEY` | Random reviewer access key of at least 24 characters, shared privately |
+
+Railway's environment automatically enables hosted protections. To test those protections locally, set `LEADPILOT_PUBLIC_DEMO=1`, supply a demo key, and configure an HTTPS frontend origin. Ordinary localhost development needs neither a demo key nor a CORS override. In Swagger, use **Authorize** with the reviewer key. The site accepts the same key and remembers it for the browser tab session.
+
+Only use synthetic contact details in the shared demo. Anonymous visitors can load the interface and API documentation, but accessing CRM data or triggering writes requires the reviewer key. The hosted backend accepts up to 32 KiB per POST and allows 12 writes per rolling minute and 120 per rolling day across the single backend process. These counters reset on restart. Deploy with a fresh volume and keep the real CRM database local.
+
+[Railway Free](https://docs.railway.com/pricing/free-plan) provides limited usage and a small persistent volume. The service may sleep or stop when its allowance is exhausted. [Render Static Sites](https://render.com/docs/static-sites) have included bandwidth and build limits. The hosted demo remains a single shared workspace for invited reviewers.
 
 ## Scope and roadmap
 

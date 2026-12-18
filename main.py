@@ -1,22 +1,100 @@
 import json
 import os
 import sqlite3
+from collections import deque
 from contextlib import asynccontextmanager
+from secrets import compare_digest
+from threading import Lock
+from time import monotonic
+from urllib.parse import urlsplit
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from pydantic import BaseModel, Field, StringConstraints
 
 from ai_agent import MODEL, ROOT, Qualification
-from database import activity, available_slots, book, connect, initialize, lead, rows, transition
+from database import DB, activity, available_slots, book, connect, initialize, lead, rows, transition
 from workflow import graph, process
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 Service = Qualification.model_fields["service"].annotation
+
+RAILWAY = bool(os.getenv("RAILWAY_ENVIRONMENT_ID"))
+PUBLIC_DEMO = RAILWAY or os.getenv("LEADPILOT_PUBLIC_DEMO") == "1"
+DEMO_KEY = os.getenv("LEADPILOT_DEMO_ACCESS_KEY", "")
+CONFIGURED_ORIGINS = [value.strip().rstrip("/") for value in os.getenv("CORS_ORIGINS", "").split(",")
+                      if value.strip()]
+demo_bearer = HTTPBearer(auto_error=False, scheme_name="DemoAccess",
+                         description="Reviewer access key for the hosted synthetic workspace.")
+request_times: deque[float] = deque()
+quota_lock = Lock()
+
+
+def require_demo_access(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(demo_bearer)],
+) -> None:
+    if not PUBLIC_DEMO:
+        return
+    supplied = credentials.credentials if credentials else ""
+    if not DEMO_KEY or not compare_digest(supplied.encode(), DEMO_KEY.encode()):
+        raise HTTPException(401, "A valid demo access key is required.",
+                            headers={"WWW-Authenticate": "Bearer"})
+    if request.method != "POST":
+        return
+    now = monotonic()
+    with quota_lock:
+        while request_times and now - request_times[0] >= 86400:
+            request_times.popleft()
+        if len(request_times) >= 120:
+            delay = 86400 - (now - request_times[0])
+        elif len(request_times) >= 12 and now - request_times[-12] < 60:
+            delay = 60 - (now - request_times[-12])
+        else:
+            request_times.append(now)
+            return
+    raise HTTPException(429, "The demo request limit was reached. Try again later.",
+                        headers={"Retry-After": str(int(delay) + 1)})
+
+
+class RequestSizeLimit:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] != "POST":
+            await self.app(scope, receive, send)
+            return
+        body = bytearray()
+        while True:
+            part = await receive()
+            if part["type"] == "http.disconnect":
+                return
+            chunk = part.get("body", b"")
+            if len(body) + len(chunk) > 32768:
+                await JSONResponse({"detail": "Request body exceeds 32 KiB."}, status_code=413)(
+                    scope, receive, send
+                )
+                return
+            body.extend(chunk)
+            if not part.get("more_body"):
+                break
+        complete = False
+
+        async def replay() -> Message:
+            nonlocal complete
+            if complete:
+                return await receive()
+            complete = True
+            return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+        await self.app(scope, replay, send)
 
 
 class Instagram(BaseModel):
@@ -61,7 +139,22 @@ class CaptureResult(BaseModel):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    initialize()
+    if PUBLIC_DEMO:
+        if len(DEMO_KEY) < 24 or not os.getenv("GEMINI_API_KEY"):
+            raise RuntimeError("Hosted mode requires GEMINI_API_KEY and a private demo access key of at least 24 characters.")
+        origins = [urlsplit(origin) for origin in CONFIGURED_ORIGINS]
+        if not origins or any(origin.scheme != "https" or not origin.hostname or origin.username
+                              or origin.path or origin.query or origin.fragment for origin in origins):
+            raise RuntimeError("Hosted mode requires explicit HTTPS frontend origins in CORS_ORIGINS.")
+    if RAILWAY:
+        if (DB.as_posix() != "/persist/leadpilot.db"
+                or os.getenv("RAILWAY_VOLUME_MOUNT_PATH") != "/persist"
+                or not DB.parent.is_dir()):
+            raise RuntimeError("Mount a Railway volume at /persist and set DATABASE_PATH=/persist/leadpilot.db.")
+    try:
+        initialize()
+    except (OSError, sqlite3.Error) as exc:
+        raise RuntimeError("Could not initialize SQLite. Check DATABASE_PATH and volume permissions.") from exc
     yield
 
 
@@ -70,8 +163,11 @@ app = FastAPI(
     description="Multi-channel lead qualification, scoring, CRM, consultation booking, and human review.",
     lifespan=lifespan,
 )
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-                   allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
+app.add_middleware(RequestSizeLimit)
+app.add_middleware(CORSMiddleware, allow_origins=CONFIGURED_ORIGINS or [
+    "http://localhost:5173", "http://127.0.0.1:5173",
+], allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"])
+api = APIRouter(dependencies=[Depends(require_demo_access)])
 
 
 @app.exception_handler(LookupError)
@@ -95,34 +191,34 @@ def root() -> RedirectResponse:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "model": MODEL}
+    return {"status": "ok", "model": MODEL, "demo_access_required": PUBLIC_DEMO}
 
 
-@app.post("/webhook/instagram", response_model=CaptureResult)
+@api.post("/webhook/instagram", response_model=CaptureResult)
 def instagram(body: Instagram):
     return process({"source": "instagram", **body.model_dump()})
 
 
-@app.post("/webhook/website", response_model=CaptureResult)
+@api.post("/webhook/website", response_model=CaptureResult)
 def website(body: Website):
     e = body.model_dump()
     return process(dict(e, source="website", event_id=e.pop("submission_id"), name=e.pop("full_name"),
                         message=e.pop("enquiry")))
 
 
-@app.post("/leads/{lead_id}/reply", response_model=CaptureResult)
+@api.post("/leads/{lead_id}/reply", response_model=CaptureResult)
 def reply(lead_id: int, body: Reply):
     return process(dict(body.model_dump(), source="reply", lead_id=lead_id,
                         event_id=f"{lead_id}:{body.event_id}"))
 
 
-@app.post("/leads/{lead_id}/timeout", response_model=CaptureResult)
+@api.post("/leads/{lead_id}/timeout", response_model=CaptureResult)
 def timeout(lead_id: int):
     return process({"source": "timeout", "lead_id": lead_id, "event_id": uuid4().hex,
                     "message": "Customer reply timed out."})
 
 
-@app.get("/leads")
+@api.get("/leads")
 def leads(source: str = "", classification: str = "", status: str = "", search: str = "") -> list[dict]:
     with connect() as db:
         items = [lead(db, row[0]) for row in db.execute("SELECT id FROM leads ORDER BY updated_at DESC,id DESC")]
@@ -132,13 +228,13 @@ def leads(source: str = "", classification: str = "", status: str = "", search: 
             and search.casefold() in " ".join(str(x[k] or "") for k in ("name", "username", "email", "phone")).casefold()]
 
 
-@app.get("/leads/{lead_id}")
+@api.get("/leads/{lead_id}")
 def details(lead_id: int) -> dict:
     with connect() as db:
         return lead(db, lead_id, True)
 
 
-@app.get("/dashboard/stats")
+@api.get("/dashboard/stats")
 def stats() -> dict:
     items = leads()
     with connect() as db:
@@ -154,7 +250,7 @@ def stats() -> dict:
         }
 
 
-@app.get("/appointments/slots")
+@api.get("/appointments/slots")
 def slots() -> dict:
     with connect() as db:
         return {"slots": available_slots(db), "appointments": rows(db, """
@@ -163,13 +259,13 @@ def slots() -> dict:
         """)}
 
 
-@app.post("/appointments/confirm")
+@api.post("/appointments/confirm")
 def confirm(body: Booking) -> dict:
     with connect(write=True) as db:
         return book(db, body.lead_id, body.slot, body.platform)
 
 
-@app.post("/leads/{lead_id}/review")
+@api.post("/leads/{lead_id}/review")
 def review(lead_id: int, body: Review) -> dict:
     with connect(write=True) as db:
         if lead(db, lead_id)["status"] != "Human Review":
@@ -185,13 +281,13 @@ def review(lead_id: int, body: Review) -> dict:
         return lead(db, lead_id, True)
 
 
-@app.get("/errors")
+@api.get("/errors")
 def error_list() -> list[dict]:
     with connect() as db:
         return rows(db, "SELECT * FROM error_queue ORDER BY id DESC")
 
 
-@app.post("/errors/{error_id}/retry", response_model=CaptureResult)
+@api.post("/errors/{error_id}/retry", response_model=CaptureResult)
 def retry_error(error_id: int):
     with connect(write=True) as db:
         error = db.execute("SELECT * FROM error_queue WHERE id=?", (error_id,)).fetchone()
@@ -213,9 +309,12 @@ def retry_error(error_id: int):
         return {"lead": lead(db, item["id"], True), "duplicate": False, "error": state.get("error")}
 
 
-@app.get("/evaluation/results")
+@api.get("/evaluation/results")
 def evaluation() -> dict:
     path = ROOT / "data" / "evaluation_results.json"
     if not path.exists():
         raise HTTPException(404, "Run python evaluate.py with Gemini credentials to generate results.")
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+app.include_router(api)
